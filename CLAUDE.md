@@ -1,6 +1,6 @@
 # Consignes pour Claude Code
 
-Outil de création de tracés GPX (course à pied, trail). Site statique, sans framework, sans construction, sans serveur. Interface en français, tutoiement, phrases courtes, pas de tiret long.
+Sente : outil de création de tracés GPX (course à pied, trail). Site statique, sans framework, sans construction, sans serveur. Interface en français, tutoiement, phrases courtes, pas de tiret long.
 
 ## Fichiers
 - `index.html` : toute la structure, et les icônes Lucide en `<symbol>`.
@@ -21,7 +21,7 @@ Outil de création de tracés GPX (course à pied, trail). Site statique, sans f
 Une demande d'itinéraire à la fois, au plus 20 par recherche de boucles, au plus 5 demandes d'altitude par seconde. BRouter répond parfois « watchdog » : c'est une surcharge, `services.js` réessaie.
 
 ## Changer le nom de l'outil
-Le nom affiché est dans `index.html` (titre, `apple-mobile-web-app-title`, `.brand`, `#gate`), `manifest.webmanifest`, `README.md` et `core.js` (champ `creator` du GPX). Ne pas renommer la base IndexedDB `traceur` dans `net.js` : les tracés enregistrés seraient perdus.
+Le nom affiché est dans `index.html` (titre, `apple-mobile-web-app-title`, `.brand`, `#gate`), `manifest.webmanifest`, `README.md` et `core.js` (champ `creator` du GPX). Le nom de sauvegarde est dans `app.js`. Ne pas renommer la base IndexedDB `sente` dans `net.js` : les tracés enregistrés seraient perdus.
 
 ## Tester
 `python3 tests/essai.py` (demande `pip install playwright` et `playwright install chromium`) : parcours complet au format iPhone et ordinateur, avec de faux services. À lancer avant chaque envoi.

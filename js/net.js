@@ -35,7 +35,7 @@ const Net = (() => {
   };
   async function init() {
     try {
-      const r = indexedDB.open('traceur', 1);
+      const r = indexedDB.open('sente', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('kv');
       db = await asked(r);
       const s = db.transaction('kv').objectStore('kv'), [keys, values] = await Promise.all([asked(s.getAllKeys()), asked(s.getAll())]);

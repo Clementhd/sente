@@ -35,7 +35,7 @@ const cls=g=>g<-15?-2:g<-4?-1:g<4?0:g<10?1:g<20?2:3;
 const at=(a,d)=>Math.max(0,Math.min(a.n-1,Math.round(d/a.step)));
 const esc=s=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function gpx(name,p,w=[]){const z=fill(p.map(q=>q.z));return`<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Traceur" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+<gpx version="1.1" creator="Sente" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
 <metadata><name>${esc(name)}</name><time>${new Date().toISOString()}</time></metadata>
 ${w.map(q=>`<wpt lat="${q.y.toFixed(6)}" lon="${q.x.toFixed(6)}"><name>${esc(q.name)}</name><sym>${esc(q.sym||'Flag, Blue')}</sym></wpt>\n`).join('')}<trk><name>${esc(name)}</name><type>running</type><trkseg>
 ${p.map((q,i)=>`<trkpt lat="${q.y.toFixed(6)}" lon="${q.x.toFixed(6)}">${z?`<ele>${z[i].toFixed(1)}</ele>`:''}</trkpt>`).join('\n')}

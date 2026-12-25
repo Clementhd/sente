@@ -919,7 +919,7 @@ addEventListener('hashchange', receive);
 /* Sauvegarde complète dans un fichier, pour changer d'appareil ou se protéger d'un effacement */
 $('bks').onclick = async () => {
   flush(); const data = {}; for (const k of store.keys()) if (/^(t\.|list$|drafts$|draft$)/.test(k)) data[k] = store.get(k);
-  const name = `traceur-sauvegarde-${new Date().toLocaleDateString('fr-CA')}.json`, text = JSON.stringify({ outil: 'traceur', version: 1, data });
+  const name = `sente-sauvegarde-${new Date().toLocaleDateString('fr-CA')}.json`, text = JSON.stringify({ outil: 'sente', version: 1, data });
   Share.download(name, text, 'application/json'); say('Sauvegarde téléchargée. Range-la dans un endroit sûr.');
 };
 $('bkr').onclick = () => $('bkf').click();

@@ -1,4 +1,4 @@
-# Traceur
+# Sente
 
 Créer des tracés GPX pour la course à pied et le trail, sur iPhone et sur ordinateur : boucles proposées depuis un point de départ, dénivelé, profil, météo, points d'eau.
 
