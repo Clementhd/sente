@@ -48,6 +48,7 @@ with sync_playwright() as p:
     g.tap('#sav'); W(300); g.tap('#gohome'); W(700); ok('enregistré, retour à la carte', S(g)['v'] == 'home' and g.locator('#lib li').count() == 1); shot(8)
     g.tap('#here'); W(700); sug(); ok('partir de ma position', S(g)['w'] == 1 and abs(g.evaluate('__t.st.wps[0].y') - 48.8848) < 1e-6); g.tap('#gohome'); W(300)
     g.tap('#hs'); W(300); g.fill('#q', 'butte'); W(900); shot(9); g.tap('#res [role=option]'); sug(); ok('recherche : boucles', g.locator('.sugl button').count() == 4); g.tap('label:has-text("Dans le quartier")'); sug(); shot(10); ok('quartier', g.locator('.sugl button').count() > 1)
+    g.tap('#gohome'); W(300); g.touchscreen.tap(190, 200); g.wait_for_selector('#sugu:visible', timeout=60000); early = g.evaluate('__t.loops.wait'); g.tap('#sugu'); idle(); ok('boucle utilisable avant la fin', S(g)['s'] > 3, early)
     g.tap('#gohome'); W(400); g.tap('#grip'); W(500)
     with g.expect_download() as d: g.tap('#bks')
     bk = d.value.path(); W(600); g.reload(); g.wait_for_selector('#gate', state='detached'); W(500); ok('tracé gardé après rechargement', g.locator('#lib li').count() >= 1)

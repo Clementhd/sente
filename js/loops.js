@@ -48,27 +48,50 @@ const Loops = (() => {
       const w = Math.cos(s.y * D2), u = [(N[a][0] - N[i][0]) * w, N[a][1] - N[i][1]], v = [(N[b][0] - N[i][0]) * w, N[b][1] - N[i][1]];
       return (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v) || 1);
     };
+    // Repartir vers l'endroit d'où l'on vient donne un demi-tour : 1 si la direction est libre, presque 0 sinon
+    const free = (i, from, to) => uturn || from < 0 ? 1 : 1 - .97 * Math.max(0, Math.min(1, (cos(i, from, to) - .5) / .4));
+    // Relief à franchir entre deux points, estimé avec les altitudes voisines de la ligne droite
+    const bumps = (i, j) => {
+      let sum = 0, last = z[i];
+      for (const t of [.25, .5, .75, 1]) {
+        let k = j, best = Infinity;
+        if (t < 1) for (let m = 0; m < N.length; m++) { const w = (N[m][0] - N[i][0] - t * (N[j][0] - N[i][0])) ** 2 * .43 + (N[m][1] - N[i][1] - t * (N[j][1] - N[i][1])) ** 2; if (w < best) { best = w; k = m; } }
+        sum += Math.abs(z[k] - last); last = z[k];
+      }
+      return sum;
+    };
+    const pair = (i, j) => Math.min(i, j) + '_' + Math.max(i, j);
     // Rend les points de passage pour une longueur visée ; la même graine redonne le même enchaînement
     return (goal, seed) => {
       let q = seed, cur = 0, prev = -1, len = 0, stuck = -1, dir = z && z[0] > mid ? -1 : 1;
-      const rnd = () => (q = q * 16807 % 2147483647) / 2147483647, used = {}, legs = {}, out = [];
+      const rnd = () => (q = q * 16807 % 2147483647) / 2147483647, used = {}, legs = {}, out = [], hilly = z && relief === 'hilly';
+      const seen = (i, j) => (uturn ? .7 : .3) ** (legs[pair(i, j)] || 0);
+      const go = b => { const k = pair(cur, b); used[b] = (used[b] || 0) + 1; legs[k] = (legs[k] || 0) + 1; out.push(b); len += d(cur, b) * 1.35; prev = cur; cur = b; };
       while (out.length < 90) {
-        let b = 0, score = 0;
+        let b = 0, side = 0, score = 0;
+        const luck = N.map(() => .55 + .45 * rnd());
         for (let j = 1; j < N.length; j++) {
           const e = d(cur, j);
           if (j === cur || e < R * .2) continue;
-          // Repartir vers l'endroit d'où l'on vient donne un demi-tour : on l'écarte presque toujours
-          const back = uturn || prev < 0 ? 1 : 1 - .97 * Math.max(0, Math.min(1, (cos(cur, prev, j) - .5) / .4));
-          const fresh = back * .6 ** (used[j] || 0) * (uturn ? .7 : .3) ** (legs[Math.min(cur, j) + '_' + Math.max(cur, j)] || 0) * (.55 + .45 * rnd());
-          const v = fresh * (!z || relief === 'any' ? 1 / (e + R * .6) : relief === 'flat' ? 1 / ((3 + Math.abs(z[j] - z[cur])) * (e + R)) : Math.max(0, dir * (z[j] - z[cur])) / (e + 110));
-          if (v > score) { score = v; b = j; }
+          const fresh = free(cur, prev, j) * (hilly ? .85 : .6) ** (used[j] || 0) * seen(cur, j) * luck[j];
+          const v = fresh * (!z || relief === 'any' ? 1 / (e + R * .6) : relief === 'flat' ? 1 / ((4 + bumps(cur, j)) * (e + R)) : Math.max(0, dir * (z[j] - z[cur])) ** 1.5 / (e + 110));
+          if (v > score) { score = v; b = j; side = 0; }
         }
-        if (!b) { if (relief !== 'hilly' || stuck === cur) break; stuck = cur; dir = -dir; continue; }
-        const e = d(cur, b) * 1.35;
+        // En bas d'une côte, sans demi-tour permis : se décaler d'une rue ou deux, puis remonter par un autre côté
+        if (hilly && !uturn && prev >= 0 && dir > 0) for (let m = 1; m < N.length; m++) {
+          const e1 = d(cur, m); if (m === cur || e1 < 90 || e1 > 380 || z[m] - z[cur] > 12) continue;
+          const f1 = free(cur, prev, m) * .6 ** (used[m] || 0) * seen(cur, m) * luck[m];
+          for (let j = 1; j < N.length; j++) {
+            const e2 = d(m, j), up = z[j] - z[m]; if (up < 8 || e2 < R * .2) continue;
+            const v = f1 * free(m, cur, j) * .85 ** (used[j] || 0) * seen(m, j) * luck[j] * up ** 1.5 / (e1 + e2 + 110);
+            if (v > score) { score = v; b = j; side = m; }
+          }
+        }
+        if (!b) { if (!hilly || stuck === cur) break; stuck = cur; dir = -dir; continue; }
+        const e = (side ? d(cur, side) + d(side, b) : d(cur, b)) * 1.35;
         if (out.length && len + e + d(b, 0) * 1.35 > goal) break;
-        const key = Math.min(cur, b) + '_' + Math.max(cur, b);
-        used[b] = (used[b] || 0) + 1; legs[key] = (legs[key] || 0) + 1;
-        out.push(b); len += e; prev = cur; cur = b; dir = -dir;
+        if (side) go(side);
+        go(b); dir = -dir;
       }
       return out.map(j => ({ x: N[j][0], y: N[j][1] }));
     };

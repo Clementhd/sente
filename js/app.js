@@ -54,7 +54,8 @@ const bases = {
   'OpenTopoMap (monde)': tiles('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { key: 'topo', maxNativeZoom: 17, attribution: '© OpenStreetMap, SRTM, OpenTopoMap (CC-BY-SA)' }),
 };
 const overs = {
-  'Sentiers balisés (GR, PR)': tiles('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', { key: 'balises', maxNativeZoom: 18, opacity: .8, attribution: '© Waymarked Trails' }),
+  'Sentiers balisés (GR, PR)': tiles('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', { minZoom: 13, // vus de loin, ils couvrent toute la carte
+    key: 'balises', maxNativeZoom: 18, opacity: .8, attribution: '© Waymarked Trails' }),
   'Pentes de plus de 30°': wmts('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN', 'png', { key: 'pentes', maxNativeZoom: 17, opacity: .5 }),
 };
 store.get('overs', ['Sentiers balisés (GR, PR)']).forEach(n => overs[n] && overs[n].addTo(map));
@@ -662,14 +663,16 @@ async function suggest({ still = false } = {}) {
   if (st.segs.some(x => x.status === 'todo')) return say('Attends la fin du calcul en cours, puis relance.');
   saveLoopPrefs(); closeLoops(); map.closePopup(); setDraw(false);
   const run = loopRun, near = radio('forme') === 'hood', radius = +radio('zone');
-  loops = { list: [], on: 0, near, start: s, wait: true, text: 'Je cherche des boucles autour du départ…' };
+  const f = $('sugf').value, kind = f === 'paved' ? 'road' : f === 'dirt' ? 'trail' : mode() === 'road' ? 'road' : 'trail';
+  loops = { list: [], on: 0, near, start: s, wait: true, mode: kind, text: 'Je cherche des boucles autour du départ…' };
   if (Sheet.phone.matches) { Sheet.set('half'); document.querySelector('.side').scrollTop = 0; }
   drawMap(); drawProfile(); drawLoops(); drawPanel(); status();
   const r = await Loops.find({ start: s, km: k, shape: radio('forme'), radius, relief: radio('relief'), surface: $('sugf').value, heading: $('sugo').value, mode: mode() === 'road' ? 'road' : 'trail', tech: $('tech').value, uturn: near && $('sugt').checked },
     () => run === loopRun, list => { if (run !== loopRun) return; loops.list = list.slice(); if (list.length === 1 || near) showLoops(still); drawLoops(); });
   if (run !== loopRun) return;
   const l = r.list, L0 = l.map(q => q.an.total);
-  Object.assign(loops, { list: l, on: 0, wait: false, mode: r.mode,
+  const mine = loops.picked ? l.indexOf(loops.list[loops.on]) : -1; // le choix déjà fait reste choisi une fois la liste triée
+  Object.assign(loops, { list: l, on: Math.max(0, mine), wait: false, mode: r.mode,
     text: l.length > 1 ? `${l.length} boucles, de ${nf(Math.min(...L0) / 1000, 1)} à ${km(Math.max(...L0))}.` : l.length ? '1 seule boucle trouvée ici.'
       : { net: 'Service d’itinéraire injoignable. Vérifie ta connexion.', busy: 'Service d’itinéraire saturé. Réessaie dans un instant.' }[r.fail] || 'Aucune boucle trouvée à cette distance. Change la distance ou déplace le départ.' });
   drawLoops(); drawPanel(); if (l.length) showLoops(still);
@@ -696,10 +699,10 @@ function loopTags(l) {
 }
 function drawLoops() {
   sugL.clearLayers();
-  $('p-loops').classList.toggle('got', !!loops && (loops.wait || loops.list.length > 0)); $('nl').textContent = loops && loops.list.length || ''; $('sugs').textContent = loops ? loops.text : ''; $('sugu').hidden = !loops || loops.wait || !loops.list.length;
+  $('p-loops').classList.toggle('got', !!loops && (loops.wait || loops.list.length > 0)); $('nl').textContent = loops && loops.list.length || ''; $('sugs').textContent = loops ? loops.text : ''; $('sugu').hidden = !loops || !loops.list.length;
   $('sugb').disabled = !!(loops && loops.wait); $('sugb').textContent = !loops ? 'Proposer des boucles' : loops.wait ? 'Recherche…' : loops.list.length ? 'En proposer d’autres' : 'Réessayer';
   if (!loops) return $('sugl').replaceChildren();
-  const pick = i => { loops.on = i; drawLoops(); };
+  const pick = i => { loops.on = i; loops.picked = true; drawLoops(); };
   loops.list.map((_, i) => i).sort((a, b) => (a === loops.on) - (b === loops.on)).forEach(i => {
     const on = i === loops.on, near = loops.near;
     if (near && !on) return; // superposées, elles deviendraient illisibles
@@ -718,7 +721,7 @@ function drawLoops() {
   if (focus != null) { const e = $('sugl').querySelector(`[data-loop="${focus}"]`); if (e) e.focus(); }
 }
 function useLoop() {
-  if (!loops || loops.wait) return;
+  if (!loops || !loops.list.length) return; // possible avant la fin de la recherche, qui s'arrête alors
   const next = slice(loops.list[loops.on].c, loops.mode, 800, 10), n = st.wps[0].name, title = $('name').value, had = named;
   if (n) next.wps[0].name = n;
   if (st.segs.length) { fresh(); $('name').value = title; named = had; }
