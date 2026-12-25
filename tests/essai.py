@@ -15,6 +15,9 @@ def serve(r):
 def ok(n, c, x=''):
     print(('ok  ' if c else 'KO  ') + n, x, flush=True)
     if not c: bad.append(n)
+import subprocess, glob, shutil
+if shutil.which('node'): ok('syntaxe des fichiers', all(subprocess.run(['node', '--check', f]).returncode == 0 for f in glob.glob(ROOT + '/js/*.js') + [ROOT + '/sw.js']))
+ok('version de sw.js à jour', subprocess.run([sys.executable, ROOT + '/outils/version.py', '--verifier']).returncode == 0)
 with sync_playwright() as p:
     b = p.chromium.launch()
     def page(phone=True, **k):

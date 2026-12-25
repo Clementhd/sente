@@ -41,13 +41,17 @@ const Loops = (() => {
         const a = 2 * Math.PI * (i + f) / n;
         N.push([s.x + Math.sin(a) * R * f / (111195 * Math.cos(s.y * D2)), s.y + Math.cos(a) * R * f / 111195]);
       }
-    const { z } = await Svc.alts(N), d = (i, j) => Core.dist(N[i], N[j]);
+    const { z } = await Svc.alts(N);
     const mid = z && [...z].sort((a, b) => a - b)[N.length >> 1];
+    // Distances et directions entre tous les points, calculées une seule fois
+    const n = N.length, w = Math.cos(s.y * D2), far = new Float64Array(n * n), ux = new Float64Array(n * n), uy = new Float64Array(n * n);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const x = (N[j][0] - N[i][0]) * w, y = N[j][1] - N[i][1], h = Math.hypot(x, y) || 1, k = i * n + j;
+      far[k] = h * 111195 * (i !== j); ux[k] = x / h; uy[k] = y / h;
+    }
+    const d = (i, j) => far[i * n + j];
     // Cosinus de l'angle entre deux directions vues du point i : 1 quand elles se confondent
-    const cos = (i, a, b) => {
-      const w = Math.cos(s.y * D2), u = [(N[a][0] - N[i][0]) * w, N[a][1] - N[i][1]], v = [(N[b][0] - N[i][0]) * w, N[b][1] - N[i][1]];
-      return (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v) || 1);
-    };
+    const cos = (i, a, b) => ux[i * n + a] * ux[i * n + b] + uy[i * n + a] * uy[i * n + b];
     // Repartir vers l'endroit d'où l'on vient donne un demi-tour : 1 si la direction est libre, presque 0 sinon
     const free = (i, from, to) => uturn || from < 0 ? 1 : 1 - .97 * Math.max(0, Math.min(1, (cos(i, from, to) - .5) / .4));
     // Relief à franchir entre deux points, estimé avec les altitudes voisines de la ligne droite
@@ -83,6 +87,7 @@ const Loops = (() => {
           const f1 = free(cur, prev, m) * .6 ** (used[m] || 0) * seen(cur, m) * luck[m];
           for (let j = 1; j < N.length; j++) {
             const e2 = d(m, j), up = z[j] - z[m]; if (up < 8 || e2 < R * .2) continue;
+            if (f1 * up ** 1.5 / (e1 + e2 + 110) <= score) continue; // ne peut pas faire mieux : inutile d'affiner
             const v = f1 * free(m, cur, j) * .85 ** (used[j] || 0) * seen(m, j) * luck[j] * up ** 1.5 / (e1 + e2 + 110);
             if (v > score) { score = v; b = j; side = m; }
           }
@@ -104,6 +109,16 @@ const Loops = (() => {
     const want = near || o.relief === 'any' && o.surface === 'any' ? 4 : 6;
     const make = near ? await hood(s, o.radius, o.relief, o.uturn) : null;
     const plans = near ? Array(6).fill(0) : await wide(s, D / (2 * Math.PI * 1.25), D > 30000 ? 5 : 3, o.heading, o.relief);
+    // Complète une boucle et dit si elle mérite d'être proposée
+    const judge = best => {
+      const soil = Core.soils(best.p);
+      best.wild = (soil[2] + soil[3]) / (best.an.total || 1);
+      best.over = near ? 0 : Core.overlap(best.c);
+      if (!near) return best.over < .5 && !list.some(q => Core.overlap([...q.c, ...best.c]) > .42);
+      best.far = best.p.reduce((v, q) => Math.max(v, Core.dist([q.x, q.y], [s.x, s.y])), 0);
+      best.climbs = Core.climbs(best.an, 15).length;
+      return best.far <= o.radius * 1.5 + 150 && !list.some(q => Math.abs(q.an.total - best.an.total) < 40 && Math.abs(q.an.up - best.an.up) < 4);
+    };
     let calls = 0, fail = null;
     for (let a = 0; a < plans.length && calls < 20 && list.length < want && alive() && !fail; a++) {
       const goal = D + [0, .5, -.5, .25, -.25, .75, -.75, 0][a] * tol, seed = 1 + Math.floor(Math.random() * 2e9);
@@ -124,6 +139,7 @@ const Loops = (() => {
         const wrong = o.uturn ? 0 : back.length, bad = Math.max(0, gap - tol) / 100 + wrong;
         if (!best || bad < best.bad) best = { c, p, an, gap, bad, back: back.length };
         if (gap <= tol && !wrong) break;
+        if (gap <= tol && judge(best)) onFound([...list, best]); // déjà utilisable : on la montre pendant qu'on l'améliore
         if (gap <= tol) {
           const closest = q => via.reduce((b, v, i) => Core.dist([v.x, v.y], [q.x, q.y]) < Core.dist([via[b].x, via[b].y], [q.x, q.y]) ? i : b, 0);
           const out = new Set(back.map(closest));
@@ -134,16 +150,7 @@ const Loops = (() => {
         drop = null;
         k *= Math.max(.4, Math.min(2, goal / an.total));
       }
-      if (!best || best.gap > tol) continue;
-      const soil = Core.soils(best.p);
-      best.wild = (soil[2] + soil[3]) / (best.an.total || 1);
-      best.over = near ? 0 : Core.overlap(best.c);
-      if (near) {
-        best.far = best.p.reduce((v, q) => Math.max(v, Core.dist([q.x, q.y], [s.x, s.y])), 0);
-        best.climbs = Core.climbs(best.an, 15).length;
-        if (best.far > o.radius * 1.5 + 150) continue;
-        if (list.some(q => Math.abs(q.an.total - best.an.total) < 40 && Math.abs(q.an.up - best.an.up) < 4)) continue;
-      } else if (best.over >= .5 || list.some(q => Core.overlap([...q.c, ...best.c]) > .42)) continue;
+      if (!best || best.gap > tol || !judge(best)) continue;
       list.push(best); onFound(list);
     }
     const by = o.relief === 'hilly' ? q => -q.an.up : o.relief === 'flat' ? q => q.an.up / q.an.total

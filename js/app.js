@@ -43,10 +43,12 @@ const SLOPE = [[-2, 'Descente raide'], [-1, 'Descente'], [0, 'Roulant'], [1, '4 
 const SOIL = [['Inconnu', '#a3a8b0'], ['Revêtu', '#5b6472'], ['Chemin', '#d0902a'], ['Sentier', '#2f8f5b']];
 const LINE = '#1c2320', FLUO = '#dcff4a', INK = '#171717';
 const start = store.get('view', { c: [48.8566, 2.3522], z: 12 });
-const map = L.map('map', { zoomControl: false, doubleClickZoom: false }).setView(start.c, start.z);
+const phone = Sheet.phone.matches;
+const map = L.map('map', { zoomControl: false, doubleClickZoom: false, fadeAnimation: !phone }).setView(start.c, start.z);
 L.control.zoom({ position: 'bottomright', zoomInTitle: 'Zoomer', zoomOutTitle: 'Dézoomer' }).addTo(map);
 map.attributionControl.setPrefix('Itinéraires BRouter, données OpenStreetMap');
-const tiles = (url, o) => L.tileLayer(url, { maxZoom: 19, ...o });
+// Sur téléphone, les cartes se chargent pendant le geste et sans fondu : le fondu recalcule chaque image une à une
+const tiles = (url, o) => L.tileLayer(url, { maxZoom: 19, updateWhenIdle: false, updateInterval: phone ? 120 : 200, keepBuffer: phone ? 3 : 2, ...o });
 const wmts = (layer, format, o) => tiles(`${Svc.IGN}/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/${format}`, { attribution: '© IGN', ...o });
 const bases = {
   'Plan IGN': wmts('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'png', { key: 'plan' }),
@@ -58,7 +60,7 @@ const overs = {
     key: 'balises', maxNativeZoom: 18, opacity: .8, attribution: '© Waymarked Trails' }),
   'Pentes de plus de 30°': wmts('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN', 'png', { key: 'pentes', maxNativeZoom: 17, opacity: .5 }),
 };
-store.get('overs', ['Sentiers balisés (GR, PR)']).forEach(n => overs[n] && overs[n].addTo(map));
+store.get('overs', phone ? [] : ['Sentiers balisés (GR, PR)']).forEach(n => overs[n] && overs[n].addTo(map));
 {
   const row = (type, label, on, f) => el('label', { class: 'row sw' }, el('span', {}, label), el('input', { type, name: type === 'radio' ? 'base' : 'calque', role: type === 'checkbox' ? 'switch' : null, checked: on, onchange: e => f(e.target.checked) }));
   const cur = bases[store.get('base', '')] ? store.get('base', '') : 'Plan IGN';
@@ -277,14 +279,14 @@ let tint = store.get('tint', 'slope');
 function sync() { pts = Core.track(st.segs); an = Core.analyse(pts); }
 function refresh() { sync(); drawMap(); drawPanel(); drawProfile(); status(); save(); }
 function runs() {
-  const out = []; let cur = null;
+  const out = new Map(); let last = null, cur = null; // un seul trait par couleur, en plusieurs morceaux
   for (let i = 1; i < pts.length; i++) {
     const s = st.segs[pts[i].si];
     const c = s.status !== 'done' ? 'x' : tint === 'soil' ? SOIL[pts[i].k][1] : COL[an.z ? Core.cls(an.grade[Core.at(an, (pts[i].d + pts[i - 1].d) / 2)]) : 0];
-    if (!cur || cur.c !== c) { cur = { c, l: [[pts[i - 1].y, pts[i - 1].x]] }; out.push(cur); }
-    cur.l.push([pts[i].y, pts[i].x]);
+    if (last !== c) { if (!out.has(c)) out.set(c, []); cur = [[pts[i - 1].y, pts[i - 1].x]]; out.get(c).push(cur); last = c; }
+    cur.push([pts[i].y, pts[i].x]);
   }
-  return out;
+  return [...out].map(([c, l]) => ({ c, l }));
 }
 function wpLabel(i) { const n = st.wps.length, w = st.wps[i]; return w.name || (w.type ? TYPES[w.type][0] : i === 0 ? 'Départ' : i === n - 1 ? 'Arrivée' : 'Étape ' + i); }
 function drawMap() {
@@ -449,7 +451,7 @@ $('act').onclick = () => { const f = $('act')._f; flash = null; status(); if (f)
 function status() {
   const bad = st.segs.filter(s => s.status === 'error'), todo = st.segs.some(s => s.status === 'todo');
   let text = '', label = '', f = null, spin = false;
-  if (offline()) text = 'Cartes injoignables. Vérifie ta connexion internet.';
+  if (offline() && !flash) text = 'Cartes injoignables. Vérifie ta connexion internet.';
   else if (flash) ({ text, label, f } = flash);
   else if (drawing) { text = touch ? 'Dessine avec le doigt.' : 'Dessine en gardant le bouton appuyé. Échap pour terminer.'; label = 'Terminer'; f = () => setDraw(false); }
   else if (working) { text = working; spin = true; }
@@ -472,7 +474,9 @@ function drawProfile() {
   const show = view === 'edit' && !loops && !!an.z;
   if ($('profw').hidden === show) { $('profw').hidden = !show; place(); }
   if (!show || $('profw').classList.contains('shut')) return readout();
-  const w = cv.clientWidth, h = cv.clientHeight, r = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight, r = Math.min(2, window.devicePixelRatio || 1);
+  if (!w || !h) return readout();
+  const skip = Math.max(1, Math.floor(an.n / (w * 1.5))); // inutile de tracer plus de points que de pixels
   if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
   const c = cv.getContext('2d'); c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h); c.font = '400 11px Geist,system-ui,sans-serif';
   cv.setAttribute('aria-label', `Profil altimétrique : ${km(an.total)}, ${nf(an.up)} m de montée, de ${nf(an.min)} à ${nf(an.max)} m`);
@@ -488,10 +492,11 @@ function drawProfile() {
     const k = colAt(i); let e = i + 1;
     while (e < an.n - 1 && colAt(e) === k) e++;
     c.fillStyle = k; c.beginPath(); c.moveTo(X(i * an.step), h - PB);
-    for (let q = i; q <= e; q++) c.lineTo(X(q * an.step), Y(an.z[q]));
+    for (let q = i; q < e; q += skip) c.lineTo(X(q * an.step), Y(an.z[q]));
+    c.lineTo(X(e * an.step), Y(an.z[e]));
     c.lineTo(Math.min(w - PR, X(e * an.step) + .4), h - PB); c.fill(); i = e;
   }
-  c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath(); an.z.forEach((z, i) => c.lineTo(X(i * an.step), Y(z))); c.stroke();
+  c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath(); for (let i = 0; i < an.n; i += skip) c.lineTo(X(i * an.step), Y(an.z[i])); c.lineTo(X((an.n - 1) * an.step), Y(an.z[an.n - 1])); c.stroke();
   const b = band || sel;
   if (b) { c.globalAlpha = .6; c.fillStyle = T.raise; c.fillRect(PL, PT, X(b[0]) - PL, h - PB - PT); c.fillRect(X(b[1]), PT, w - PR - X(b[1]), h - PB - PT); c.globalAlpha = 1; c.fillStyle = T.ink; c.fillRect(X(b[0]), h - PB, X(b[1]) - X(b[0]), 3); }
   // Repères nommés
@@ -506,7 +511,12 @@ function readout() {
   $('read').replaceChildren(...t.map(x => el('span', {}, x)));
   $('range').hidden = !sel || !!drag; $('leg').hidden = !!sel || tint === 'soil';
 }
-function hover(d) { hov = d; if (d == null || pts.length < 2) cursor.remove(); else cursor.setLatLng(posAt(d)).addTo(map); drawProfile(); }
+let hovT = 0;
+function hover(d) {
+  if (d == null && hov == null) return;
+  hov = d; if (hovT) return;
+  hovT = requestAnimationFrame(() => { hovT = 0; if (hov == null || pts.length < 2) cursor.remove(); else cursor.setLatLng(posAt(hov)).addTo(map); drawProfile(); });
+}
 const dAt = e => { const r = cv.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left - PL) / (r.width - PL - PR))) * an.total; };
 let drag = null;
 function clearRange() { sel = null; drag = null; }
@@ -526,7 +536,7 @@ function place() {
   root.style.setProperty('--pb', phone || $('profw').hidden ? '0px' : $('profw').offsetHeight + 'px');
 }
 new ResizeObserver(() => { map.invalidateSize(); place(); drawProfile(); }).observe($('mapw'));
-Sheet.init(() => drawProfile());
+Sheet.init();
 
 /* ---------- Panneau Parcours ---------- */
 // Les heures sont celles du lieu de départ, utile outre-mer
@@ -668,14 +678,14 @@ async function suggest({ still = false } = {}) {
   if (Sheet.phone.matches) { Sheet.set('half'); document.querySelector('.side').scrollTop = 0; }
   drawMap(); drawProfile(); drawLoops(); drawPanel(); status();
   const r = await Loops.find({ start: s, km: k, shape: radio('forme'), radius, relief: radio('relief'), surface: $('sugf').value, heading: $('sugo').value, mode: mode() === 'road' ? 'road' : 'trail', tech: $('tech').value, uturn: near && $('sugt').checked },
-    () => run === loopRun, list => { if (run !== loopRun) return; loops.list = list.slice(); if (list.length === 1 || near) showLoops(still); drawLoops(); });
+    () => run === loopRun, list => { if (run !== loopRun) return; const first = !loops.list.length; loops.list = list.slice(); if (first || !near && list.length === 1) showLoops(still); drawLoops(); });
   if (run !== loopRun) return;
   const l = r.list, L0 = l.map(q => q.an.total);
   const mine = loops.picked ? l.indexOf(loops.list[loops.on]) : -1; // le choix déjà fait reste choisi une fois la liste triée
   Object.assign(loops, { list: l, on: Math.max(0, mine), wait: false, mode: r.mode,
     text: l.length > 1 ? `${l.length} boucles, de ${nf(Math.min(...L0) / 1000, 1)} à ${km(Math.max(...L0))}.` : l.length ? '1 seule boucle trouvée ici.'
       : { net: 'Service d’itinéraire injoignable. Vérifie ta connexion.', busy: 'Service d’itinéraire saturé. Réessaie dans un instant.' }[r.fail] || 'Aucune boucle trouvée à cette distance. Change la distance ou déplace le départ.' });
-  drawLoops(); drawPanel(); if (l.length) showLoops(still);
+  drawLoops(); drawPanel(); if (l.length && !loops.picked) showLoops(true);
 }
 // La zone est-elle entièrement visible, hors barre d'outils, profil et panneau ?
 function clear(b) {
@@ -684,7 +694,7 @@ function clear(b) {
 }
 function showLoops(still) {
   const b = L.latLngBounds(loops.list.flatMap(q => q.p.map(z => [z.y, z.x])));
-  if (loops.near || !still || !clear(b)) frame(b);
+  if (!still || !clear(b) || loops.near && map.getZoom() < map.getBoundsZoom(b) - 1) frame(b);
 }
 function spark(a) {
   const s = document.createElementNS(SVG, 'svg'), p = document.createElementNS(SVG, 'path'), n = 48, h = 30, r = Math.max(a.max - a.min, 60);
@@ -697,21 +707,25 @@ function loopTags(l) {
   top(q => q.an.up, 'Le plus de D+'); top(q => -q.an.up, 'La plus plate'); if (l.some(q => q.wild > .05) && !loops.near) top(q => q.wild, 'Le plus de chemins');
   return o;
 }
-function drawLoops() {
+function drawLoopLines() {
   sugL.clearLayers();
-  $('p-loops').classList.toggle('got', !!loops && (loops.wait || loops.list.length > 0)); $('nl').textContent = loops && loops.list.length || ''; $('sugs').textContent = loops ? loops.text : ''; $('sugu').hidden = !loops || !loops.list.length;
-  $('sugb').disabled = !!(loops && loops.wait); $('sugb').textContent = !loops ? 'Proposer des boucles' : loops.wait ? 'Recherche…' : loops.list.length ? 'En proposer d’autres' : 'Réessayer';
-  if (!loops) return $('sugl').replaceChildren();
-  const pick = i => { loops.on = i; loops.picked = true; drawLoops(); };
   loops.list.map((_, i) => i).sort((a, b) => (a === loops.on) - (b === loops.on)).forEach(i => {
     const on = i === loops.on, near = loops.near;
     if (near && !on) return; // superposées, elles deviendraient illisibles
     const l = loops.list[i].p.map(z => [z.y, z.x]);
     L.polyline(l, { color: on ? FLUO : '#fff', weight: near ? 8 : on ? 11 : 7, opacity: on ? 1 : .9, interactive: false }).addTo(sugL);
     L.polyline(l, { color: on ? LINE : '#7d8580', weight: near ? 3 : on ? 5 : 4, interactive: false }).addTo(sugL);
-    L.polyline(l, { color: '#000', opacity: 0, weight: 22, bubblingMouseEvents: false }).on('click', () => pick(i)).addTo(sugL);
+    L.polyline(l, { color: '#000', opacity: 0, weight: 22, bubblingMouseEvents: false }).on('click', () => loops.pick(i)).addTo(sugL);
   });
   L.marker([loops.start.y, loops.start.x], { icon: dot('st', 18), interactive: false, keyboard: false }).addTo(sugL);
+}
+function drawLoops() {
+  if (!loops) sugL.clearLayers();
+  $('p-loops').classList.toggle('got', !!loops && (loops.wait || loops.list.length > 0)); $('nl').textContent = loops && loops.list.length || ''; $('sugs').textContent = loops ? loops.text : ''; $('sugu').hidden = !loops || !loops.list.length;
+  $('sugb').disabled = !!(loops && loops.wait); $('sugb').textContent = !loops ? 'Proposer des boucles' : loops.wait ? 'Recherche…' : loops.list.length ? 'En proposer d’autres' : 'Réessayer';
+  if (!loops) return $('sugl').replaceChildren();
+  const pick = i => { if (loops.on === i) return; loops.on = i; loops.picked = true; drawLoopLines(); $('sugl').querySelectorAll('[data-loop]').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); };
+  loops.pick = pick; drawLoopLines();
   const focus = document.activeElement && document.activeElement.dataset.loop, tags = loops.wait ? [] : loopTags(loops.list);
   $('sugl').replaceChildren(...loops.list.map((q, i) => el('li', {}, el('button', { 'data-loop': i, 'aria-pressed': i === loops.on ? 'true' : 'false', onclick: () => pick(i), ondblclick: useLoop },
     el('span', { class: 'x' }, el('b', {}, km(q.an.total)), el('span', {}, q.an.z ? nf(q.an.up) + ' m D+' : 'D+ inconnu')),
@@ -1084,5 +1098,6 @@ $('profw').classList.toggle('shut', store.get('shut', false)); $('pt').setAttrib
   refresh(); pump(); drawHome(); status(); Sheet.set('half', true); receive();
   if (kept === false) say('Ce navigateur bloque la sauvegarde. Exporte tes tracés pour les garder.', 9000);
 }
+window.newVersion = load => say('Une nouvelle version est prête.', 20000, 'Charger', () => { bye(); load(); });
 window.__t = { get st() { return st; }, get an() { return an; }, get pts() { return pts; }, get view() { return view; }, get loops() { return loops; }, map, get idle() { return !busy && !reading && !working; } };
 };
